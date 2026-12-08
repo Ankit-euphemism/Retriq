@@ -11,7 +11,7 @@ dependencies = [
     "pdfplumber",
     "requests",
     "sentence-transformers",
-    "faiss-cpu",
+    "chromadb",
     "numpy",
     "python-docx",
     "python-dotenv",

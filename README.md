@@ -1,39 +1,45 @@
 # Retriq
 
-Retriq is a personal document question-answering application. Upload a PDF or DOCX file, ask one or more questions in plain language, and receive concise answers based on the most relevant parts of that document.
+Retriq is a document question-answering application for PDF and DOCX files. It extracts document text, creates vector embeddings, retrieves the most relevant sections for each question, and sends that context to an OpenRouter model for a concise answer.
 
-It uses a retrieval-augmented generation (RAG) workflow: the document is converted to text, split into overlapping sections, indexed as embeddings, and searched for context before an LLM prepares each answer. This keeps responses focused on the supplied document rather than general model knowledge.
+The project includes a FastAPI backend and a responsive static frontend. Users can upload a document or use the existing URL-based API endpoint.
 
-## What it does
+## Features
 
-- Accepts PDF and DOCX documents through a browser upload or a document URL.
-- Extracts text and splits it into overlapping, word-based chunks.
-- Creates local embeddings with `sentence-transformers/all-MiniLM-L6-v2`.
-- Uses FAISS similarity search to find the chunks most relevant to every question.
-- Sends only the retrieved context and question to an OpenRouter model for answering.
-- Returns answers in the same order as the submitted questions.
-- Provides a small static web interface and an HTTP API.
+- Upload PDF or DOCX documents through a drag-and-drop browser interface
+- Detect PDF and DOCX content from file bytes
+- Extract text from PDF pages and DOCX paragraphs
+- Split documents into overlapping word-based chunks
+- Generate embeddings with `sentence-transformers/all-MiniLM-L6-v2`
+- Retrieve the top 5 relevant chunks from Chroma Cloud
+- Answer multiple questions with OpenRouter
+- Display each question and answer together in the frontend
+- Support plain-text questions, separate question lines, or JSON arrays
+- Remove temporary request data from Chroma after answers are generated
 
 ## How it works
 
 ```text
-PDF/DOCX -> text extraction -> overlapping chunks -> embeddings + FAISS index
-                                                        |
-Question --------------------------------------> relevant chunks -> OpenRouter -> answer
+PDF/DOCX -> text extraction -> overlapping chunks -> Chroma Cloud embeddings
+                                                            |
+Question -> question embedding -> top-k retrieval ----------+
+                                                            |
+                                  retrieved context -> OpenRouter -> answer
 ```
 
-The index is created in memory for each request. Documents and indexes are not persisted by the application.
+For uploaded files, the backend creates a request-specific Chroma collection entry and deletes its records when processing finishes. A collection named `policies` is used, with a unique `request_id` separating concurrent requests.
 
 ## Tech stack
 
 | Area | Technology |
 | --- | --- |
-| API | FastAPI, Uvicorn, Pydantic |
+| API | FastAPI, Uvicorn |
+| Configuration | Pydantic Settings |
 | Document parsing | pdfplumber, python-docx |
-| Embeddings | Sentence Transformers (`all-MiniLM-L6-v2`) |
-| Retrieval | FAISS |
-| Answer generation | OpenRouter |
-| Interface | HTML, Tailwind CSS (CDN), vanilla JavaScript |
+| Embeddings | Sentence Transformers |
+| Vector storage and retrieval | Chroma Cloud |
+| Answer generation | OpenRouter SDK |
+| Interface | HTML, Tailwind CSS browser CDN, vanilla JavaScript |
 
 ## Project layout
 
@@ -43,20 +49,25 @@ Retriq/
 |   |-- app/
 |   |   |-- api/routes.py              # Upload and URL-query endpoints
 |   |   |-- core/config.py             # Environment-backed settings
-|   |   |-- core/pipeline.py           # End-to-end RAG orchestration
-|   |   |-- models/schemas.py          # API request/response models
+|   |   |-- core/pipeline.py           # RAG pipeline orchestration
+|   |   |-- models/schemas.py          # API request and response models
 |   |   `-- services/
-|   |       |-- document_loader.py     # PDF/DOCX detection and text extraction
-|   |       |-- embedder.py            # Chunking and FAISS index creation
+|   |       |-- document_loader.py     # PDF/DOCX detection and extraction
+|   |       |-- embedder.py            # Chunking and Chroma indexing
 |   |       |-- embedding_model.py     # Cached Sentence Transformer loader
-|   |       |-- retriever.py           # Similarity search
+|   |       |-- retriever.py           # Chroma similarity search
 |   |       `-- llm.py                 # OpenRouter answer generation
 |   |-- main.py                        # FastAPI entry point
-|   |-- requirements.txt               # Runtime dependencies
-|   |-- .env.example                   # Configuration template
-|   `-- render.yml                     # Render deployment configuration
+|   |-- requirements.txt               # pip dependencies
+|   |-- pyproject.toml                 # Python project metadata
+|   |-- render.yml                     # Render deployment configuration
+|   |-- startup.txt                    # Azure/Gunicorn startup command
+|   |-- startup.sh                     # Azure startup script
+|   `-- .env.example                   # Environment variable template
 |-- frontend/
-|   `-- index.html                     # Static upload and question interface
+|   |-- index.html                     # Application UI
+|   |-- script.js                      # Upload, submission, and response handling
+|   `-- style.css                      # Dark theme and page-specific styles
 `-- README.md
 ```
 
@@ -65,11 +76,11 @@ Retriq/
 ### Prerequisites
 
 - Python 3.11, 3.12, or 3.13
-- An OpenRouter API key
+- OpenRouter API key
+- Chroma Cloud credentials
+- Hugging Face token only if the embedding model requires authenticated access
 
-The embedding model is downloaded by Sentence Transformers the first time the backend starts. A Hugging Face token is optional, but can be useful in environments that require authenticated model downloads.
-
-### 1. Configure and start the backend
+### 1. Configure the backend
 
 From the repository root:
 
@@ -81,30 +92,50 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-On macOS or Linux, activate the environment with `source .venv/bin/activate` and copy the template with `cp .env.example .env`.
+On macOS or Linux:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
 Update `backend/.env`:
 
 ```env
-OPENROUTER_API_KEY="your_openrouter_api_key_here"
+OPENROUTER_API_KEY="your_openrouter_api_key"
 OPENROUTER_MODEL="openrouter/auto"
-# HF_TOKEN is optional
-# EMBEDDING_MODEL_NAME="sentence-transformers/all-MiniLM-L6-v2"
+CHROMA_API_KEY="your_chroma_api_key"
+CHROMA_TENANT="your_chroma_tenant_id"
+CHROMA_DATABASE="your_chroma_database_name"
+
+HF_TOKEN="your_huggingface_token" # optional
+EMBEDDING_MODEL_NAME="sentence-transformers/all-MiniLM-L6-v2"
 ```
 
-Start the API:
+The embedding model is downloaded the first time `SentenceTransformer` is initialized.
 
-```powershell
+### 2. Start the backend
+
+From `backend/`:
+
+```bash
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The service is then available at `http://127.0.0.1:8000`, with interactive API documentation at `http://127.0.0.1:8000/docs`.
+The API is available at `http://127.0.0.1:8000`. Interactive documentation is available at `http://127.0.0.1:8000/docs`.
 
-### 2. Open the frontend
+### 3. Open the frontend
 
-Open `frontend/index.html` in a browser while the API is running. The page sends uploads to `http://127.0.0.1:8000/api/v1/query/upload`.
+Open `frontend/index.html` in a browser while the backend is running. The frontend submits uploads to:
 
-Select a PDF or DOCX, enter a single question or a JSON list of questions, and choose **Ask Retriq**.
+```text
+http://127.0.0.1:8000/api/v1/query/upload
+```
+
+Select a PDF or DOCX, enter one or more questions, and choose **Ask Retriq**. Questions may be plain text on separate lines or a JSON array such as `["What is the effective date?", "How is it terminated?"]`.
 
 ## API reference
 
@@ -114,7 +145,7 @@ Returns a short service welcome message.
 
 ### `GET /health`
 
-Returns the service status for health checks.
+Returns a health status for deployment checks.
 
 ```json
 {
@@ -125,12 +156,12 @@ Returns the service status for health checks.
 
 ### `POST /api/v1/query/upload`
 
-Accepts a multipart document upload. The backend verifies the uploaded bytes and supports PDF and DOCX documents.
+Accepts a multipart PDF or DOCX upload and one or more questions.
 
 | Form field | Type | Description |
 | --- | --- | --- |
 | `file` | file | PDF or DOCX document |
-| `questions` | string | One question, a JSON string, or a JSON array of strings |
+| `questions` | string | One question, newline-separated questions, or a JSON array of strings |
 
 Example:
 
@@ -142,7 +173,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/query/upload \
 
 ### `POST /api/v1/query/run`
 
-Fetches a PDF or DOCX from a URL and answers the provided questions.
+Fetches a PDF or DOCX URL and answers a list of questions.
 
 ```json
 {
@@ -166,28 +197,51 @@ Both query endpoints return:
 
 ## Configuration
 
-Settings are defined in `backend/app/core/config.py` and can be supplied through `backend/.env` or environment variables.
+Settings are defined in `backend/app/core/config.py` and can be provided through `backend/.env` or environment variables.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | empty | Required API key for answer generation |
+| `OPENROUTER_API_KEY` | empty | OpenRouter API key; required for answer generation |
 | `OPENROUTER_MODEL` | `openrouter/auto` | OpenRouter model identifier |
+| `CHROMA_API_KEY` | empty | Chroma Cloud API key |
+| `CHROMA_TENANT` | empty | Chroma Cloud tenant |
+| `CHROMA_DATABASE` | empty | Chroma Cloud database name |
 | `HF_TOKEN` | empty | Optional Hugging Face access token |
-| `HUGGINGFACE_HUB_TOKEN` | empty | Alternative name for the Hugging Face token |
-| `EMBEDDING_MODEL_NAME` | `sentence-transformers/all-MiniLM-L6-v2` | Sentence Transformer used for embeddings |
+| `HUGGINGFACE_HUB_TOKEN` | empty | Alternative Hugging Face token variable |
+| `EMBEDDING_MODEL_NAME` | `sentence-transformers/all-MiniLM-L6-v2` | Sentence Transformer model |
 
-The chunk size (`500` words), chunk overlap (`50` words), and retrieval count (`5` chunks) are code defaults in `config.py` rather than environment variables.
+Chunk settings are code defaults:
+
+| Setting | Default |
+| --- | --- |
+| Chunk size | 500 words |
+| Chunk overlap | 50 words |
+| Retrieved chunks | 5 |
 
 ## Deployment
 
-`backend/render.yml` contains a Render web-service configuration. It installs dependencies from `requirements.txt`, starts Uvicorn, and uses `/health` as the health-check path.
+### Render
 
-Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`, `HF_TOKEN`, and `EMBEDDING_MODEL_NAME`) in the deployment environment. If the frontend is hosted separately, update its API URL in `frontend/index.html`. The backend currently permits cross-origin requests from any origin, so restrict CORS in `backend/main.py` before a public production deployment.
+`backend/render.yml` defines a Python web service that:
+
+- Installs `backend/requirements.txt`
+- Starts Uvicorn on port `8000`
+- Uses `/health` as the health-check path
+
+Set `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `CHROMA_API_KEY`, `CHROMA_TENANT`, and `CHROMA_DATABASE` in the Render environment. Configure `HF_TOKEN` or `EMBEDDING_MODEL_NAME` only when needed.
+
+### Frontend hosting
+
+The frontend can be hosted as static files. Update the fetch URL in `frontend/script.js` if the backend is deployed at a different origin.
+
+The backend currently allows cross-origin requests from every origin. Restrict `allow_origins` in `backend/main.py` before exposing it to the public.
 
 ## Current limitations
 
 - Scanned PDFs without selectable text are not OCR processed.
-- Tables, images, headers, and complex document formatting may not be fully represented in the extracted text.
-- Very large documents take longer because embeddings and the FAISS index are rebuilt for each request.
-- Answer quality depends on text extraction, retrieved context, and the selected OpenRouter model.
-- The URL-query endpoint fetches a user-provided document URL server-side; protect or restrict it appropriately before exposing it publicly.
+- Tables, images, headers, and complex formatting may not survive text extraction completely.
+- DOCX extraction currently uses paragraph text and does not separately reconstruct tables.
+- Large documents require more processing because the model encodes every chunk for each request.
+- Chroma Cloud credentials are required; the pipeline does not use local Chroma storage.
+- Answer quality depends on extraction quality, retrieved context, and the selected OpenRouter model.
+- The URL endpoint downloads a user-provided server-side URL; restrict or protect this endpoint before public deployment.

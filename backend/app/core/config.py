@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     model_name: str = Field(default="openrouter/auto", validation_alias="OPENROUTER_MODEL")
     hf_token: str = Field(default="", validation_alias=AliasChoices("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN"))
+    chroma_api_key: str = Field(default="", validation_alias="CHROMA_API_KEY")
+    chroma_tenant: str = Field(default="", validation_alias="CHROMA_TENANT")
+    chroma_database: str = Field(default="", validation_alias="CHROMA_DATABASE")
     embedding_model_name: str = Field(
         default="sentence-transformers/all-MiniLM-L6-v2",
         validation_alias="EMBEDDING_MODEL_NAME",

@@ -18,12 +18,15 @@ def run_pipeline(
         raise ValueError("Need url or file_bytes")
 
     chunks = chunk_text(raw_text)
-    index, _, chunks = build_index(chunks)
+    collection, request_id = build_index(chunks)
 
     answers = []
-    for question in questions:
-        relevant = retrieve_chunks(question, index, chunks)
-        answer = get_answer(question, relevant)
-        answers.append(answer)
+    try:
+        for question in questions:
+            relevant = retrieve_chunks(question, collection, request_id)
+            answer = get_answer(question, relevant)
+            answers.append(answer)
+    finally:
+        collection.delete(where={"request_id": request_id})
 
     return answers
