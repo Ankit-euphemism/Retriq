@@ -1,8 +1,30 @@
 # Retriq
 
-Retriq is a document question-answering application for PDF and DOCX files. It extracts document text, creates vector embeddings, retrieves the most relevant sections for each question, and sends that context to an OpenRouter model for a concise answer.
+## Project Description in Details
 
-The project includes a FastAPI backend and a responsive static frontend. Users can upload a document or use the existing URL-based API endpoint.
+Retriq is a document question-answering application that helps users find information in PDF and DOCX files using natural-language questions. Instead of manually searching through a long document, a user can upload it in the web interface, enter one or more questions, and receive answers grounded in the document's extracted content.
+
+The backend is built with FastAPI. It extracts text from uploaded files or a document URL, divides that text into overlapping word-based chunks, creates embeddings with `sentence-transformers/all-MiniLM-L6-v2`, and stores the chunks in Chroma Cloud. For each question, Retriq embeds the query and retrieves the most relevant chunks. Those chunks are sent as context to the configured OpenRouter model, which generates the answer. Answers are returned in the same order as the questions.
+
+The frontend is a static HTML, CSS, and JavaScript application. It supports selecting or dragging and dropping a PDF or DOCX, entering questions on separate lines or as a JSON array, and viewing the question-answer pairs. The backend also exposes an API endpoint for querying documents provided by URL.
+
+## Problem Statement and Proposed Solution
+
+### Problem statement
+
+Finding a specific fact, date, requirement, or clause in a lengthy document can take time and requires repeatedly scanning pages or using imprecise keyword searches. This is especially inconvenient when a user has several focused questions about the same document. General-purpose AI responses may also include information that is not present in the source unless answers are grounded in the document itself.
+
+### Proposed solution
+
+Retriq provides a simple document-grounded question-answering workflow:
+
+1. The user uploads a PDF or DOCX, or submits a supported document URL through the API.
+2. The backend extracts available text and divides it into overlapping chunks.
+3. Retriq creates embeddings and uses Chroma Cloud to retrieve the chunks most relevant to each question.
+4. The retrieved text is supplied to an OpenRouter model with instructions to answer only from that context.
+5. The frontend displays each answer alongside its corresponding question.
+
+This retrieval-augmented approach focuses answers on the supplied document and instructs the model to say when the requested information is not available in the retrieved context.
 
 ## Features
 

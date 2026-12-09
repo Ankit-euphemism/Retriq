@@ -5,6 +5,12 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port 8000
     envVars:
-      - key: OPENROUTER_API_KEY
-        sync: false          # Will be set manually in dashboard
+      - OPENROUTER_API_KEY: OPENROUTER_API_KEY
+      - OPENROUTER_MODEL: OPENROUTER_MODEL
+      - HF_TOKEN: HF_TOKEN
+      - EMBEDDING_MODEL_NAME: EMBEDDING_MODEL_NAME
+      - CHROMA_API_KEY: CHROMA_API_KEY
+      - CHROMA_TENANT: CHROMA_TENANT
+      - CHROMA_DATABASE: CHROMA_DATABASE
+        sync: false # Will be set manually in dashboard
     healthCheckPath: /health
